@@ -19,6 +19,8 @@
         .btn-edit:hover { background-color: #B45309; }
         .btn-delete { background-color: #7C3AED; color: white; }
         .btn-delete:hover { background-color: #6D28D9; }
+        .btn-purge { background-color: #BE123C; color: white; font-weight: 600; }
+        .btn-purge:hover { background-color: #9F1239; }
     </style>
 </head>
 <body class="min-h-screen text-slate-100 p-4 md:p-8">
@@ -107,10 +109,10 @@
             </div>
         </div>
 
-        <!-- Barre de recherche locale (ville / nom) + Correction auto GPS -->
+        <!-- Barre de recherche locale (ville / nom) + Détection répétitions & Actions -->
         <div class="card-dark p-4 rounded-2xl shadow-xl space-y-3">
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                <div class="md:col-span-5">
+                <div class="md:col-span-4">
                     <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtrer par ville / nom / adresse</label>
                     <div class="flex gap-2">
                         <input type="text" id="localFilterInput" oninput="renderTable()" placeholder="Ex: Alger, Oran, Mosquée..." class="w-full px-3 py-2 input-dark rounded-xl text-sm">
@@ -118,18 +120,30 @@
                     </div>
                 </div>
 
-                <div class="md:col-span-3">
+                <div class="md:col-span-2">
                     <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtre rapide</label>
                     <select id="anomalyFilterSelect" onchange="renderTable()" class="w-full px-3 py-2 input-dark rounded-xl text-sm">
                         <option value="all" selected>Toutes les lignes</option>
+                        <option value="repeated_places">Noms répétés (lieux GPS différents)</option>
                         <option value="generic_name">Noms génériques (« Mosquée » / vide)</option>
                         <option value="missing_city">Sans ville renseignée</option>
                     </select>
                 </div>
 
+                <div class="md:col-span-2">
+                    <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Seuil répétition</label>
+                    <select id="repeatThresholdSelect" onchange="renderTable()" class="w-full px-3 py-2 input-dark rounded-xl text-sm">
+                        <option value="2" selected>Dès 2 lieux différents</option>
+                        <option value="3">Dès 3 lieux différents</option>
+                    </select>
+                </div>
+
                 <div class="md:col-span-4 flex flex-wrap gap-2 md:justify-end pt-4 md:pt-0">
-                    <button id="autoFixBtn" onclick="autoFixGenericNamesByGps()" class="px-3.5 py-2 btn-neon rounded-xl text-xs shadow transition flex items-center gap-1.5">
-                        <span>🛰️ Corriger noms génériques (GPS)</span>
+                    <button id="autoFixBtn" onclick="autoFixGenericNamesByGps()" class="px-3 py-2 btn-neon rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                        <span>🛰️ Corriger GPS</span>
+                    </button>
+                    <button id="deleteGenericBtn" onclick="deleteGenericInCurrentView()" class="px-3 py-2 btn-purge rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                        <span>🗑️ Supprimer génériques (vue)</span>
                     </button>
                     <button id="stopFixBtn" onclick="stopAutoFix()" class="hidden px-3 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs transition">
                         ⏹ Arrêter
@@ -137,7 +151,7 @@
                 </div>
             </div>
             <p id="autoFixSummary" class="text-xs text-slate-400">
-                Astuce : filtrez d'abord une ville (ex. « Alger ») pour corriger rapidement les noms génériques de cette ville via le GPS (Nominatim, ~1,1 s par lieu).
+                Astuce : vérifiez quelques lignes avec « 🗺️ Maps », lancez « 🛰️ Corriger GPS » sur une vue filtrée, puis utilisez « 🗑️ Supprimer génériques (vue) » si besoin avant l'export.
             </p>
         </div>
 
@@ -367,12 +381,46 @@
             if (!str) return '';
             return str.toLowerCase()
                 .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .replace(/\s+/g, " ")
                 .trim();
         }
 
         function isGenericName(name) {
             const norm = normalizeString(name);
             return GENERIC_NAMES.has(norm);
+        }
+
+        function buildRepeatedPlacesMap(threshold = 2) {
+            const placesByName = new Map();
+
+            mosquesData.forEach((item) => {
+                const normName = normalizeString(item.name);
+                if (!normName) return;
+
+                const latNum = Number(item.lat);
+                const lngNum = Number(item.lng);
+                const placeKey = (!Number.isNaN(latNum) && !Number.isNaN(lngNum))
+                    ? `${latNum.toFixed(3)},${lngNum.toFixed(3)}`
+                    : normalizeString(item.city || item.address || item.osm_id);
+
+                if (!placesByName.has(normName)) {
+                    placesByName.set(normName, new Set());
+                }
+                placesByName.get(normName).add(placeKey);
+            });
+
+            const repeated = new Set();
+            placesByName.forEach((placesSet, normName) => {
+                if (placesSet.size >= threshold) {
+                    repeated.add(normName);
+                }
+            });
+            return repeated;
+        }
+
+        function getRepeatThreshold() {
+            const val = parseInt(document.getElementById('repeatThresholdSelect')?.value || "2", 10);
+            return Number.isNaN(val) ? 2 : val;
         }
 
         function escapeRegex(str) {
@@ -518,13 +566,15 @@ out center tags;
             }
         }
 
-        function getFilteredEntries() {
+        function getFilteredEntries(repeatedSet = null) {
             const q = normalizeString(document.getElementById('localFilterInput')?.value || "");
             const mode = document.getElementById('anomalyFilterSelect')?.value || "all";
+            const rep = repeatedSet || buildRepeatedPlacesMap(getRepeatThreshold());
 
             return mosquesData
                 .map((item, idx) => ({ item, idx }))
                 .filter(({ item }) => {
+                    if (mode === "repeated_places" && !rep.has(normalizeString(item.name))) return false;
                     if (mode === "generic_name" && !isGenericName(item.name)) return false;
                     if (mode === "missing_city" && (item.city || "").trim() !== "") return false;
 
@@ -539,6 +589,36 @@ out center tags;
                     ].join(" "));
                     return haystack.includes(q);
                 });
+        }
+
+        function deleteGenericInCurrentView() {
+            if (mosquesData.length === 0) {
+                alert("Aucune donnée chargée.");
+                return;
+            }
+
+            const entries = getFilteredEntries();
+            const indicesToDelete = new Set(
+                entries
+                    .filter(({ item }) => isGenericName(item.name))
+                    .map(({ idx }) => idx)
+            );
+
+            if (indicesToDelete.size === 0) {
+                alert("Aucun nom purement générique (« Mosquée », « Masjid », vide...) dans la vue actuelle.");
+                return;
+            }
+
+            const filterLabel = document.getElementById('localFilterInput')?.value.trim();
+            const scopeLabel = filterLabel ? `la vue filtrée « ${filterLabel} »` : `la vue affichée`;
+            if (!confirm(`Supprimer ${indicesToDelete.size} ligne(s) au nom purement générique dans ${scopeLabel} ? (Rien n'est enregistré tant que vous n'exportez pas le CSV.)`)) {
+                return;
+            }
+
+            mosquesData = mosquesData.filter((_, idx) => !indicesToDelete.has(idx));
+            renderTable();
+            document.getElementById('autoFixSummary').innerText =
+                `${indicesToDelete.size} ligne(s) au nom générique supprimée(s) en mémoire. Cliquez sur « Exporter CSV (14 col.) » pour enregistrer.`;
         }
 
         function clearLocalFilter() {
@@ -588,18 +668,25 @@ out center tags;
                 return;
             }
 
-            const filtered = getFilteredEntries();
-            const targets = filtered.filter(({ item }) => isGenericName(item.name) && item.lat && item.lng);
+            const threshold = getRepeatThreshold();
+            const repeatedSet = buildRepeatedPlacesMap(threshold);
+            const filtered = getFilteredEntries(repeatedSet);
+            const mode = document.getElementById('anomalyFilterSelect')?.value || "all";
+
+            const targets = filtered.filter(({ item }) => {
+                if (!item.lat || !item.lng) return false;
+                if (mode === "repeated_places") return true;
+                return isGenericName(item.name) || repeatedSet.has(normalizeString(item.name));
+            });
 
             if (targets.length === 0) {
-                alert("Aucun nom générique avec coordonnées GPS dans la vue actuelle.");
+                alert("Aucune ligne générique ou répétée avec coordonnées GPS dans la vue actuelle.");
                 return;
             }
 
             const filterLabel = document.getElementById('localFilterInput').value.trim();
-            const confirmMsg = filterLabel
-                ? `Corriger automatiquement ${targets.length} nom(s) générique(s) filtré(s) sur « ${filterLabel} » via le GPS (environ ${Math.ceil(targets.length * 1.1)} s) ?`
-                : `Attention : ${targets.length} nom(s) générique(s) trouvés (environ ${Math.ceil(targets.length * 1.1)} s). Conseil : filtrez d'abord une ville (ex. « Alger »). Continuer ?`;
+            const scopeDesc = filterLabel ? `filtré(s) sur « ${filterLabel} »` : `dans la vue actuelle`;
+            const confirmMsg = `Vérifier/corriger via GPS ${targets.length} ligne(s) ${scopeDesc} (environ ${Math.ceil(targets.length * 1.1)} s) ? Conseil : filtrez d'abord une ville ou un mot pour aller vite.`;
 
             if (!confirm(confirmMsg)) return;
 
@@ -616,11 +703,11 @@ out center tags;
                 for (let i = 0; i < targets.length; i++) {
                     if (stopFixRequested) break;
                     const { item, idx } = targets[i];
-                    statusText.innerText = `Recherche GPS ${i + 1}/${targets.length} (${item.osm_id}) — ${updatedCount} corrigé(s)...`;
+                    statusText.innerText = `Recherche GPS ${i + 1}/${targets.length} (${item.osm_id}) — ${updatedCount} mis à jour...`;
 
                     try {
                         const found = await fetchNameFromGps(item.lat, item.lng);
-                        if (found && found.name) {
+                        if (found && found.name && normalizeString(found.name) !== normalizeString(mosquesData[idx].name)) {
                             mosquesData[idx].name = found.name;
                             if (!mosquesData[idx].city && found.city) {
                                 mosquesData[idx].city = found.city;
@@ -736,12 +823,14 @@ out center tags;
         function renderTable() {
             const tbody = document.getElementById('resultsTableBody');
             const countBadge = document.getElementById('countBadge');
-            const entries = getFilteredEntries();
+            const threshold = getRepeatThreshold();
+            const repeatedSet = buildRepeatedPlacesMap(threshold);
+            const entries = getFilteredEntries(repeatedSet);
 
-            const genericTotal = mosquesData.filter((m) => isGenericName(m.name)).length;
+            const repeatedLinesCount = mosquesData.filter((m) => repeatedSet.has(normalizeString(m.name))).length;
             if (mosquesData.length > 0) {
                 document.getElementById('autoFixSummary').innerText =
-                    `Total chargé : ${mosquesData.length} lieu(x), dont ${genericTotal} nom(s) générique(s). Affichés : ${entries.length}.`;
+                    `Total chargé : ${mosquesData.length} lieu(x), dont ${repeatedLinesCount} ligne(s) avec un nom présent sur >= ${threshold} lieu(x) GPS. Affichés : ${entries.length}.`;
             }
 
             countBadge.innerText = `${entries.length} / ${mosquesData.length} lieu(x)`;
@@ -769,7 +858,8 @@ out center tags;
                     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name}, ${item.city}, ${item.country}`)}`;
 
                 const locDisplay = [item.address, item.postcode, item.city, item.country].filter(Boolean).join(", ");
-                const nameClass = isGenericName(item.name) ? "text-amber-300" : "text-white";
+                const isRepeated = repeatedSet.has(normalizeString(item.name));
+                const nameClass = (isGenericName(item.name) || isRepeated) ? "text-amber-300" : "text-white";
 
                 tr.innerHTML = `
                     <td class="px-4 py-3 font-mono text-xs text-emerald-300 whitespace-nowrap">${escapeHtml(item.osm_id)}</td>
@@ -789,6 +879,7 @@ out center tags;
                     </td>
                     <td class="px-4 py-3 text-center">
                         <div class="flex items-center justify-center gap-1">
+                            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 font-medium transition">🗺️ Maps</a>
                             <button onclick="openEditModal(${idx})" class="px-2.5 py-1 text-xs rounded btn-edit font-medium transition shadow-sm">✏️ Modifier</button>
                             <button onclick="deleteItem(${idx})" class="px-2.5 py-1 text-xs rounded btn-delete font-medium transition shadow-sm">🗑️ Supprimer</button>
                         </div>
