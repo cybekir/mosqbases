@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.7)</title>
+    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.9)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -39,7 +39,7 @@
                             Mosquées — Recherche Multi-Sources & Export CSV (14 colonnes)
                         </h1>
                         <span id="versionBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/50">
-                            v1.7 · Vert Émeraude
+                            v1.9 · Vert Émeraude
                         </span>
                     </div>
                     <p class="text-xs text-emerald-400/80 font-medium mt-0.5">Compatible import base de données (osm_id, name, address, city, postcode, country, lat, lng, phone, website, claimed_mosque_id, imported_at, source, verified)</p>
@@ -116,7 +116,7 @@
                         <span>Compléter avec recherche Nominatim (OSM)</span>
                     </label>
                 </div>
-                <span class="text-slate-400">Cliquez sur « Rechercher (Max) » pour interroger OSM (le chargement d'un CSV affiche uniquement les lignes du fichier).</span>
+                <span class="text-slate-400">Miroir prioritaire : maps.mail.ru · Délai max : 25 s / serveur.</span>
             </div>
 
             <!-- Message d'état -->
@@ -259,7 +259,7 @@
     </div>
 
     <script>
-        const APP_VERSION = "v1.7";
+        const APP_VERSION = "v1.9";
 
         const CSV_COLUMNS = [
             "osm_id",
@@ -326,9 +326,9 @@
         };
 
         const OVERPASS_ENDPOINTS = [
-            "https://overpass-api.de/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+            "https://overpass-api.de/api/interpreter"
         ];
 
         const GENERIC_NAMES = new Set([
@@ -401,15 +401,25 @@
             return GENERIC_NAMES.has(norm);
         }
 
+        async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                return await fetch(url, { ...options, signal: controller.signal });
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
         async function geocodeBoundingBox(countryCode, locationVal) {
             const q = encodeURIComponent(`${locationVal}, ${countryCode}`);
             const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${q}`;
-            const resp = await fetch(url, {
+            const resp = await fetchWithTimeout(url, {
                 headers: {
                     "Accept": "application/json",
                     "Accept-Language": "fr,ar,en"
                 }
-            });
+            }, 15000);
             if (!resp.ok) return null;
             const arr = await resp.json();
             if (!Array.isArray(arr) || arr.length === 0 || !Array.isArray(arr[0].boundingbox)) return null;
@@ -428,12 +438,8 @@
         function buildOverpassQuery(countryCode, locationVal, scopeVal, includeBuildings, bbox = null) {
             const cleanLoc = locationVal.trim();
             let scopeFilter = `area["ISO3166-1"="${countryCode}"][admin_level=2]`;
-            if (scopeVal !== "country" && cleanLoc) {
-                if (bbox) {
-                    scopeFilter = `(${bbox.south.toFixed(5)},${bbox.west.toFixed(5)},${bbox.north.toFixed(5)},${bbox.east.toFixed(5)})`;
-                } else {
-                    scopeFilter = `area["ISO3166-1"="${countryCode}"][admin_level=2]`;
-                }
+            if (scopeVal !== "country" && cleanLoc && bbox) {
+                scopeFilter = `(${bbox.south.toFixed(5)},${bbox.west.toFixed(5)},${bbox.north.toFixed(5)},${bbox.east.toFixed(5)})`;
             }
 
             const selectors = [
@@ -454,7 +460,7 @@
             }
 
             return [
-                "[out:json][timeout:90];",
+                "[out:json][timeout:25];",
                 "(",
                 ...selectors,
                 ");",
@@ -467,11 +473,11 @@
             for (const endpoint of OVERPASS_ENDPOINTS) {
                 try {
                     const body = new URLSearchParams({ data: query });
-                    const resp = await fetch(endpoint, {
+                    const resp = await fetchWithTimeout(endpoint, {
                         method: "POST",
                         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
                         body: body.toString()
-                    });
+                    }, 25000);
                     if (!resp.ok) {
                         throw new Error(`HTTP ${resp.status} sur ${new URL(endpoint).hostname}`);
                     }
@@ -480,7 +486,9 @@
                         return json.elements;
                     }
                 } catch (err) {
-                    lastError = err;
+                    lastError = err.name === "AbortError"
+                        ? new Error(`Délai dépassé (25 s) sur ${new URL(endpoint).hostname}`)
+                        : err;
                 }
             }
             throw lastError || new Error("Tous les serveurs Overpass ont échoué.");
@@ -497,12 +505,12 @@
             for (const qText of queries) {
                 const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=50&q=${encodeURIComponent(qText)}`;
                 try {
-                    const resp = await fetch(url, {
+                    const resp = await fetchWithTimeout(url, {
                         headers: {
                             "Accept": "application/json",
                             "Accept-Language": "fr,ar,en"
                         }
-                    });
+                    }, 15000);
                     if (!resp.ok) continue;
                     const list = await resp.json();
                     if (!Array.isArray(list)) continue;
@@ -647,7 +655,7 @@
                     bbox = await geocodeBoundingBox(country, locationVal);
                 }
 
-                statusText.innerText = "Requête Overpass multi-critères en cours...";
+                statusText.innerText = "Requête Overpass (maps.mail.ru en priorité) en cours...";
                 const query = buildOverpassQuery(country, locationVal, scopeVal, includeBuildings, bbox);
                 const elements = await queryOverpass(query);
                 const ts = nowUtcTimestamp();
@@ -745,12 +753,12 @@
 
         async function fetchNameFromGps(lat, lng) {
             const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
-            const resp = await fetch(url, {
+            const resp = await fetchWithTimeout(url, {
                 headers: {
                     "Accept": "application/json",
                     "Accept-Language": "fr,ar,en"
                 }
-            });
+            }, 15000);
             if (!resp.ok) return null;
             const data = await resp.json();
             const namedetails = data.namedetails || {};
