@@ -49,7 +49,7 @@
             </div>
         </header>
 
-        <!-- Formulaire de Recherche -->
+        <!-- Formulaire de Recherche Overpass -->
         <div class="card-dark p-6 rounded-2xl shadow-xl space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
 
@@ -103,8 +103,42 @@
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                <span id="statusText">Recherche en cours...</span>
+                <span id="statusText">Traitement en cours...</span>
             </div>
+        </div>
+
+        <!-- Barre de recherche locale (ville / nom) + Correction auto GPS -->
+        <div class="card-dark p-4 rounded-2xl shadow-xl space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                <div class="md:col-span-5">
+                    <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtrer par ville / nom / adresse</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="localFilterInput" oninput="renderTable()" placeholder="Ex: Alger, Oran, Mosquée..." class="w-full px-3 py-2 input-dark rounded-xl text-sm">
+                        <button onclick="clearLocalFilter()" class="px-3 py-2 btn-secondary rounded-xl text-xs whitespace-nowrap">Effacer</button>
+                    </div>
+                </div>
+
+                <div class="md:col-span-3">
+                    <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtre rapide</label>
+                    <select id="anomalyFilterSelect" onchange="renderTable()" class="w-full px-3 py-2 input-dark rounded-xl text-sm">
+                        <option value="all" selected>Toutes les lignes</option>
+                        <option value="generic_name">Noms génériques (« Mosquée » / vide)</option>
+                        <option value="missing_city">Sans ville renseignée</option>
+                    </select>
+                </div>
+
+                <div class="md:col-span-4 flex flex-wrap gap-2 md:justify-end pt-4 md:pt-0">
+                    <button id="autoFixBtn" onclick="autoFixGenericNamesByGps()" class="px-3.5 py-2 btn-neon rounded-xl text-xs shadow transition flex items-center gap-1.5">
+                        <span>🛰️ Corriger noms génériques (GPS)</span>
+                    </button>
+                    <button id="stopFixBtn" onclick="stopAutoFix()" class="hidden px-3 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs transition">
+                        ⏹ Arrêter
+                    </button>
+                </div>
+            </div>
+            <p id="autoFixSummary" class="text-xs text-slate-400">
+                Astuce : filtrez d'abord une ville (ex. « Alger ») pour corriger rapidement les noms génériques de cette ville via le GPS (Nominatim, ~1,1 s par lieu).
+            </p>
         </div>
 
         <!-- Tableau des résultats -->
@@ -270,8 +304,20 @@
             "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
         ];
 
+        const GENERIC_NAMES = new Set([
+            "",
+            "mosquee",
+            "mosquée",
+            "masjid",
+            "jamaa",
+            "jemaa",
+            "djamaa",
+            "lieu de culte"
+        ]);
+
         let mosquesData = [];
         let editingIndex = null;
+        let stopFixRequested = false;
 
         function nowUtcTimestamp() {
             const d = new Date();
@@ -322,6 +368,11 @@
             return str.toLowerCase()
                 .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
                 .trim();
+        }
+
+        function isGenericName(name) {
+            const norm = normalizeString(name);
+            return GENERIC_NAMES.has(norm);
         }
 
         function escapeRegex(str) {
@@ -467,6 +518,137 @@ out center tags;
             }
         }
 
+        function getFilteredEntries() {
+            const q = normalizeString(document.getElementById('localFilterInput')?.value || "");
+            const mode = document.getElementById('anomalyFilterSelect')?.value || "all";
+
+            return mosquesData
+                .map((item, idx) => ({ item, idx }))
+                .filter(({ item }) => {
+                    if (mode === "generic_name" && !isGenericName(item.name)) return false;
+                    if (mode === "missing_city" && (item.city || "").trim() !== "") return false;
+
+                    if (!q) return true;
+                    const haystack = normalizeString([
+                        item.osm_id,
+                        item.name,
+                        item.address,
+                        item.city,
+                        item.postcode,
+                        item.country
+                    ].join(" "));
+                    return haystack.includes(q);
+                });
+        }
+
+        function clearLocalFilter() {
+            document.getElementById('localFilterInput').value = "";
+            document.getElementById('anomalyFilterSelect').value = "all";
+            renderTable();
+        }
+
+        function sleep(ms) {
+            return new Promise((resolve) => setTimeout(resolve, ms));
+        }
+
+        function stopAutoFix() {
+            stopFixRequested = true;
+        }
+
+        async function fetchNameFromGps(lat, lng) {
+            const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+            const resp = await fetch(url, {
+                headers: {
+                    "Accept": "application/json",
+                    "Accept-Language": "fr,ar,en"
+                }
+            });
+            if (!resp.ok) return null;
+            const data = await resp.json();
+            const namedetails = data.namedetails || {};
+            const candidate = (
+                namedetails["name:fr"] ||
+                namedetails.name ||
+                data.name ||
+                (data.display_name ? data.display_name.split(",")[0] : "") ||
+                ""
+            ).trim();
+
+            if (!candidate || isGenericName(candidate)) return null;
+            return {
+                name: candidate,
+                city: (data.address?.city || data.address?.town || data.address?.village || data.address?.municipality || "").trim(),
+                postcode: (data.address?.postcode || "").trim()
+            };
+        }
+
+        async function autoFixGenericNamesByGps() {
+            if (mosquesData.length === 0) {
+                alert("Chargez d'abord un fichier CSV ou lancez une recherche.");
+                return;
+            }
+
+            const filtered = getFilteredEntries();
+            const targets = filtered.filter(({ item }) => isGenericName(item.name) && item.lat && item.lng);
+
+            if (targets.length === 0) {
+                alert("Aucun nom générique avec coordonnées GPS dans la vue actuelle.");
+                return;
+            }
+
+            const filterLabel = document.getElementById('localFilterInput').value.trim();
+            const confirmMsg = filterLabel
+                ? `Corriger automatiquement ${targets.length} nom(s) générique(s) filtré(s) sur « ${filterLabel} » via le GPS (environ ${Math.ceil(targets.length * 1.1)} s) ?`
+                : `Attention : ${targets.length} nom(s) générique(s) trouvés (environ ${Math.ceil(targets.length * 1.1)} s). Conseil : filtrez d'abord une ville (ex. « Alger »). Continuer ?`;
+
+            if (!confirm(confirmMsg)) return;
+
+            stopFixRequested = false;
+            document.getElementById('autoFixBtn').disabled = true;
+            document.getElementById('stopFixBtn').classList.remove('hidden');
+            const statusMsg = document.getElementById('statusMsg');
+            const statusText = document.getElementById('statusText');
+            statusMsg.classList.remove('hidden');
+
+            let updatedCount = 0;
+
+            try {
+                for (let i = 0; i < targets.length; i++) {
+                    if (stopFixRequested) break;
+                    const { item, idx } = targets[i];
+                    statusText.innerText = `Recherche GPS ${i + 1}/${targets.length} (${item.osm_id}) — ${updatedCount} corrigé(s)...`;
+
+                    try {
+                        const found = await fetchNameFromGps(item.lat, item.lng);
+                        if (found && found.name) {
+                            mosquesData[idx].name = found.name;
+                            if (!mosquesData[idx].city && found.city) {
+                                mosquesData[idx].city = found.city;
+                            }
+                            if (!mosquesData[idx].postcode && found.postcode) {
+                                mosquesData[idx].postcode = found.postcode;
+                            }
+                            updatedCount++;
+                            renderTable();
+                        }
+                    } catch (_) {
+                        // Ignore une erreur ponctuelle et continue
+                    }
+
+                    if (i < targets.length - 1 && !stopFixRequested) {
+                        await sleep(1100);
+                    }
+                }
+            } finally {
+                document.getElementById('autoFixBtn').disabled = false;
+                document.getElementById('stopFixBtn').classList.add('hidden');
+                statusMsg.classList.add('hidden');
+                renderTable();
+                document.getElementById('autoFixSummary').innerText =
+                    `Correction GPS terminée : ${updatedCount} nom(s) mis à jour sur ${targets.length} vérifié(s). Pensez à exporter le CSV si le résultat vous convient.`;
+            }
+        }
+
         function parseCsvText(text) {
             const cleanText = text.replace(/^\uFEFF/, "");
             const rows = [];
@@ -554,22 +736,29 @@ out center tags;
         function renderTable() {
             const tbody = document.getElementById('resultsTableBody');
             const countBadge = document.getElementById('countBadge');
+            const entries = getFilteredEntries();
 
-            countBadge.innerText = `${mosquesData.length} lieu(x)`;
+            const genericTotal = mosquesData.filter((m) => isGenericName(m.name)).length;
+            if (mosquesData.length > 0) {
+                document.getElementById('autoFixSummary').innerText =
+                    `Total chargé : ${mosquesData.length} lieu(x), dont ${genericTotal} nom(s) générique(s). Affichés : ${entries.length}.`;
+            }
+
+            countBadge.innerText = `${entries.length} / ${mosquesData.length} lieu(x)`;
             tbody.innerHTML = '';
 
-            if (mosquesData.length === 0) {
+            if (entries.length === 0) {
                 tbody.innerHTML = `
                     <tr>
                         <td colspan="6" class="px-4 py-8 text-center text-slate-400">
-                            Aucune donnée chargée. Lancez une recherche ou cliquez sur « Charger un CSV ».
+                            Aucune ligne correspondante. Modifiez le filtre ou chargez un CSV.
                         </td>
                     </tr>
                 `;
                 return;
             }
 
-            mosquesData.forEach((item, index) => {
+            entries.forEach(({ item, idx }) => {
                 const tr = document.createElement('tr');
                 tr.className = 'border-b border-slate-800/60 hover:bg-slate-800/40 transition duration-150';
 
@@ -580,10 +769,11 @@ out center tags;
                     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name}, ${item.city}, ${item.country}`)}`;
 
                 const locDisplay = [item.address, item.postcode, item.city, item.country].filter(Boolean).join(", ");
+                const nameClass = isGenericName(item.name) ? "text-amber-300" : "text-white";
 
                 tr.innerHTML = `
                     <td class="px-4 py-3 font-mono text-xs text-emerald-300 whitespace-nowrap">${escapeHtml(item.osm_id)}</td>
-                    <td class="px-4 py-3 font-semibold text-white max-w-[220px]">
+                    <td class="px-4 py-3 font-semibold ${nameClass} max-w-[220px]">
                         <div class="line-clamp-2" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
                     </td>
                     <td class="px-4 py-3 max-w-[320px]">
@@ -599,8 +789,8 @@ out center tags;
                     </td>
                     <td class="px-4 py-3 text-center">
                         <div class="flex items-center justify-center gap-1">
-                            <button onclick="openEditModal(${index})" class="px-2.5 py-1 text-xs rounded btn-edit font-medium transition shadow-sm">✏️ Modifier</button>
-                            <button onclick="deleteItem(${index})" class="px-2.5 py-1 text-xs rounded btn-delete font-medium transition shadow-sm">🗑️ Supprimer</button>
+                            <button onclick="openEditModal(${idx})" class="px-2.5 py-1 text-xs rounded btn-edit font-medium transition shadow-sm">✏️ Modifier</button>
+                            <button onclick="deleteItem(${idx})" class="px-2.5 py-1 text-xs rounded btn-delete font-medium transition shadow-sm">🗑️ Supprimer</button>
                         </div>
                     </td>
                 `;
