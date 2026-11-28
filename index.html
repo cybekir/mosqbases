@@ -3,20 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.6)</title>
+    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.7)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Inter', sans-serif; background-color: #070C1A; color: #E2E8F0; }
-        .card-dark { background-color: #0E162B; border: 1px solid rgba(96, 165, 250, 0.28); }
-        .input-dark { background-color: #17223B; border: 1px solid #334155; color: #F8FAFC; }
-        .input-dark:focus { border-color: #60A5FA; outline: none; }
-        .btn-neon { background-color: #3B82F6; color: #FFFFFF; font-weight: 700; }
-        .btn-neon:hover { background-color: #60A5FA; }
-        .btn-secondary { background-color: #17223B; color: #E2E8F0; border: 1px solid #475569; font-weight: 600; }
-        .btn-secondary:hover { background-color: #263659; }
-        .btn-edit { background-color: #EA580C; color: white; }
-        .btn-edit:hover { background-color: #C2410C; }
+        body { font-family: 'Inter', sans-serif; background-color: #080D1A; color: #E2E8F0; }
+        .card-dark { background-color: #0F172A; border: 1px solid rgba(16, 185, 129, 0.25); }
+        .input-dark { background-color: #1E293B; border: 1px solid #334155; color: #F8FAFC; }
+        .input-dark:focus { border-color: #10B981; outline: none; }
+        .btn-neon { background-color: #10B981; color: #022C22; font-weight: 700; }
+        .btn-neon:hover { background-color: #34D399; }
+        .btn-secondary { background-color: #1E293B; color: #E2E8F0; border: 1px solid #475569; font-weight: 600; }
+        .btn-secondary:hover { background-color: #334155; }
+        .btn-edit { background-color: #D97706; color: white; }
+        .btn-edit:hover { background-color: #B45309; }
         .btn-delete { background-color: #7C3AED; color: white; }
         .btn-delete:hover { background-color: #6D28D9; }
         .btn-purge { background-color: #BE123C; color: white; font-weight: 600; }
@@ -30,7 +30,7 @@
         <!-- En-tête -->
         <header class="flex flex-col md:flex-row justify-between items-start md:items-center card-dark p-6 rounded-2xl shadow-xl gap-4">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-xl">
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-xl">
                     🕌
                 </div>
                 <div>
@@ -38,11 +38,11 @@
                         <h1 class="text-xl font-bold text-white tracking-wide">
                             Mosquées — Recherche Multi-Sources & Export CSV (14 colonnes)
                         </h1>
-                        <span id="versionBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-950 text-blue-300 border border-blue-400/50">
-                            v1.6 · Bleu Cobalt
+                        <span id="versionBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/50">
+                            v1.7 · Vert Émeraude
                         </span>
                     </div>
-                    <p class="text-xs text-blue-300/80 font-medium mt-0.5">Compatible import base de données (osm_id, name, address, city, postcode, country, lat, lng, phone, website, claimed_mosque_id, imported_at, source, verified)</p>
+                    <p class="text-xs text-emerald-400/80 font-medium mt-0.5">Compatible import base de données (osm_id, name, address, city, postcode, country, lat, lng, phone, website, claimed_mosque_id, imported_at, source, verified)</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -62,7 +62,7 @@
 
                 <!-- Pays -->
                 <div>
-                    <label class="block text-xs font-bold text-blue-400 tracking-wider uppercase mb-2">PAYS</label>
+                    <label class="block text-xs font-bold text-emerald-400 tracking-wider uppercase mb-2">PAYS</label>
                     <select id="countrySelect" class="w-full px-3 py-2.5 input-dark rounded-xl font-medium text-sm">
                         <option value="TN" selected>🇹🇳 Tunisie</option>
                         <option value="FR">🇫🇷 France</option>
@@ -82,7 +82,7 @@
 
                 <!-- Portée -->
                 <div>
-                    <label class="block text-xs font-bold text-blue-400 tracking-wider uppercase mb-2">TYPE / PORTÉE</label>
+                    <label class="block text-xs font-bold text-emerald-400 tracking-wider uppercase mb-2">TYPE / PORTÉE</label>
                     <select id="scopeSelect" onchange="toggleScopeInput()" class="w-full px-3 py-2.5 input-dark rounded-xl font-medium text-sm">
                         <option value="city" selected>Par Ville / Commune (Zone + alentours)</option>
                         <option value="region">Par Gouvernorat / Région / Wilaya</option>
@@ -92,7 +92,7 @@
 
                 <!-- Champ Nom de Ville / Région -->
                 <div>
-                    <label id="locationLabel" class="block text-xs font-bold text-blue-400 tracking-wider uppercase mb-2">NOM DE LA VILLE</label>
+                    <label id="locationLabel" class="block text-xs font-bold text-emerald-400 tracking-wider uppercase mb-2">NOM DE LA VILLE</label>
                     <input type="text" id="locationInput" placeholder="Ex: Alger, Mahdia, Tunis..." value="Mahdia" class="w-full px-3 py-2.5 input-dark rounded-xl text-sm font-medium">
                 </div>
 
@@ -108,20 +108,20 @@
             <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-slate-300">
                 <div class="flex flex-wrap items-center gap-4">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="includeBuildingsCheck" checked class="rounded border-slate-500 text-blue-500 focus:ring-blue-500">
+                        <input type="checkbox" id="includeBuildingsCheck" checked class="rounded border-slate-500 text-emerald-500 focus:ring-emerald-500">
                         <span>Inclure <code>building=mosque</code> et noms « mosquée / masjid / مسجد »</span>
                     </label>
                     <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="includeNominatimCheck" checked class="rounded border-slate-500 text-blue-500 focus:ring-blue-500">
+                        <input type="checkbox" id="includeNominatimCheck" checked class="rounded border-slate-500 text-emerald-500 focus:ring-emerald-500">
                         <span>Compléter avec recherche Nominatim (OSM)</span>
                     </label>
                 </div>
-                <span class="text-slate-400">Astuce : pour Alger, essayez aussi « Wilaya d'Alger » ou « Alger » avec les deux options cochées.</span>
+                <span class="text-slate-400">Cliquez sur « Rechercher (Max) » pour interroger OSM (le chargement d'un CSV affiche uniquement les lignes du fichier).</span>
             </div>
 
             <!-- Message d'état -->
-            <div id="statusMsg" class="hidden mt-2 p-3 bg-blue-950/60 border border-blue-500/40 text-blue-200 rounded-xl text-sm font-medium flex items-center gap-2">
-                <svg class="animate-spin h-4 w-4 text-blue-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <div id="statusMsg" class="hidden mt-2 p-3 bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 rounded-xl text-sm font-medium flex items-center gap-2">
+                <svg class="animate-spin h-4 w-4 text-emerald-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
@@ -133,7 +133,7 @@
         <div class="card-dark p-4 rounded-2xl shadow-xl space-y-3">
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
                 <div class="md:col-span-5">
-                    <label class="block text-[11px] font-bold text-blue-400 uppercase mb-1">Filtrer par ville / nom / adresse</label>
+                    <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtrer par ville / nom / adresse</label>
                     <div class="flex gap-2">
                         <input type="text" id="localFilterInput" oninput="renderTable()" placeholder="Ex: Alger, Oran, Mosquée..." class="w-full px-3 py-2 input-dark rounded-xl text-sm">
                         <button type="button" onclick="clearLocalFilter()" class="px-3 py-2 btn-secondary rounded-xl text-xs whitespace-nowrap">Effacer</button>
@@ -141,7 +141,7 @@
                 </div>
 
                 <div class="md:col-span-3">
-                    <label class="block text-[11px] font-bold text-blue-400 uppercase mb-1">Filtre rapide</label>
+                    <label class="block text-[11px] font-bold text-emerald-400 uppercase mb-1">Filtre rapide</label>
                     <select id="anomalyFilterSelect" onchange="renderTable()" class="w-full px-3 py-2 input-dark rounded-xl text-sm">
                         <option value="all" selected>Toutes les lignes</option>
                         <option value="generic_name">« Mosquée » ou « École coranique » (seuls)</option>
@@ -171,7 +171,7 @@
             <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center">
                 <div class="flex items-center gap-3">
                     <h2 class="font-bold text-white tracking-wide">Résultats / Données chargées</h2>
-                    <span id="countBadge" class="bg-blue-950 text-blue-300 border border-blue-500/40 px-3 py-1 rounded-full text-xs font-bold">0 lieu(x)</span>
+                    <span id="countBadge" class="bg-emerald-950 text-emerald-300 border border-emerald-500/40 px-3 py-1 rounded-full text-xs font-bold">0 lieu(x)</span>
                 </div>
                 <button type="button" onclick="openAddModal()" class="flex items-center gap-1.5 btn-neon text-xs px-3 py-2 rounded-xl shadow-md transition">
                     <span>➕ Ajouter une mosquée</span>
@@ -180,7 +180,7 @@
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
-                    <thead class="bg-slate-900 border-b border-slate-800 text-blue-400 uppercase text-xs font-bold">
+                    <thead class="bg-slate-900 border-b border-slate-800 text-emerald-400 uppercase text-xs font-bold">
                         <tr>
                             <th class="px-4 py-3.5">OSM ID</th>
                             <th class="px-4 py-3.5 min-w-[200px]">Nom</th>
@@ -199,8 +199,8 @@
 
     <!-- Modale d'Édition / Ajout -->
     <div id="editModal" class="fixed inset-0 bg-black/70 backdrop-blur-md hidden flex justify-center items-center p-4 z-50">
-        <div class="card-dark rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-3 border border-blue-500/40">
-            <h3 id="modalTitle" class="text-lg font-bold text-blue-400 border-b border-slate-800 pb-2">Modifier l'enregistrement</h3>
+        <div class="card-dark rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-3 border border-emerald-500/40">
+            <h3 id="modalTitle" class="text-lg font-bold text-emerald-400 border-b border-slate-800 pb-2">Modifier l'enregistrement</h3>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -259,7 +259,7 @@
     </div>
 
     <script>
-        const APP_VERSION = "v1.6";
+        const APP_VERSION = "v1.7";
 
         const CSV_COLUMNS = [
             "osm_id",
@@ -401,10 +401,6 @@
             return GENERIC_NAMES.has(norm);
         }
 
-        function escapeRegex(str) {
-            return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        }
-
         async function geocodeBoundingBox(countryCode, locationVal) {
             const q = encodeURIComponent(`${locationVal}, ${countryCode}`);
             const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${q}`;
@@ -419,19 +415,24 @@
             if (!Array.isArray(arr) || arr.length === 0 || !Array.isArray(arr[0].boundingbox)) return null;
             const [s, n, w, e] = arr[0].boundingbox.map(Number);
             if ([s, n, w, e].some(Number.isNaN)) return null;
-            return { south: s, north: n, west: w, east: e };
+            const padLat = Math.max(0.03, (n - s) * 0.15);
+            const padLng = Math.max(0.03, (e - w) * 0.15);
+            return {
+                south: s - padLat,
+                north: n + padLat,
+                west: w - padLng,
+                east: e + padLng
+            };
         }
 
         function buildOverpassQuery(countryCode, locationVal, scopeVal, includeBuildings, bbox = null) {
             const cleanLoc = locationVal.trim();
-            const escapedLoc = escapeRegex(cleanLoc);
-
             let scopeFilter = `area["ISO3166-1"="${countryCode}"][admin_level=2]`;
             if (scopeVal !== "country" && cleanLoc) {
                 if (bbox) {
                     scopeFilter = `(${bbox.south.toFixed(5)},${bbox.west.toFixed(5)},${bbox.north.toFixed(5)},${bbox.east.toFixed(5)})`;
                 } else {
-                    scopeFilter = `area["ISO3166-1"="${countryCode}"][admin_level=2]->.pays; area["name"~"(?i)${escapedLoc}"](area.pays)`;
+                    scopeFilter = `area["ISO3166-1"="${countryCode}"][admin_level=2]`;
                 }
             }
 
@@ -646,7 +647,7 @@
                     bbox = await geocodeBoundingBox(country, locationVal);
                 }
 
-                statusText.innerText = `Requête Overpass multi-critères en cours...`;
+                statusText.innerText = "Requête Overpass multi-critères en cours...";
                 const query = buildOverpassQuery(country, locationVal, scopeVal, includeBuildings, bbox);
                 const elements = await queryOverpass(query);
                 const ts = nowUtcTimestamp();
@@ -947,7 +948,7 @@
 
             entries.forEach(({ item, idx }) => {
                 const tr = document.createElement("tr");
-                tr.className = "border-b border-slate-800/60 hover:bg-slate-800/40 transition duration-150";
+                tr.className = "border-b border-slate-800/60 hover:bg-emerald-950/20 transition duration-150";
 
                 const hasGps = item.lat && item.lng;
                 const gpsFull = hasGps ? `${item.lat}, ${item.lng}` : "-";
@@ -959,24 +960,24 @@
                 const nameClass = isGenericName(item.name) ? "text-amber-300" : "text-white";
 
                 tr.innerHTML = `
-                    <td class="px-4 py-3 font-mono text-xs text-blue-300 whitespace-nowrap">${escapeHtml(item.osm_id)}</td>
+                    <td class="px-4 py-3 font-mono text-xs text-emerald-300 whitespace-nowrap">${escapeHtml(item.osm_id)}</td>
                     <td class="px-4 py-3 font-semibold ${nameClass} max-w-[220px]">
                         <div class="line-clamp-2" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
                     </td>
                     <td class="px-4 py-3 max-w-[320px]">
-                        <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 hover:underline font-medium block truncate" title="${escapeHtml(locDisplay)}">
+                        <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 hover:underline font-medium block truncate" title="${escapeHtml(locDisplay)}">
                             ${escapeHtml(locDisplay || "-")}
                         </a>
                     </td>
                     <td class="px-4 py-3 text-slate-300 font-mono text-xs whitespace-nowrap">
-                        ${hasGps ? `<span class="bg-slate-800 text-blue-300 px-2 py-1 rounded border border-blue-500/30 select-all">${gpsFull}</span>` : "-"}
+                        ${hasGps ? `<span class="bg-emerald-950/70 text-emerald-300 px-2 py-1 rounded border border-emerald-500/30 select-all">${gpsFull}</span>` : "-"}
                     </td>
                     <td class="px-4 py-3 text-slate-400 text-xs whitespace-nowrap">
                         ${escapeHtml([item.phone, item.website].filter(Boolean).join(" · ") || "-")}
                     </td>
                     <td class="px-4 py-3 text-center">
                         <div class="flex items-center justify-center gap-1">
-                            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 font-medium transition">🗺️ Maps</a>
+                            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 text-xs rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/30 font-medium transition">🗺️ Maps</a>
                             <button type="button" onclick="openEditModal(${idx})" class="px-2.5 py-1 text-xs rounded btn-edit font-medium transition shadow-sm">✏️ Modifier</button>
                             <button type="button" onclick="deleteItem(${idx})" class="px-2.5 py-1 text-xs rounded btn-delete font-medium transition shadow-sm">🗑️ Supprimer</button>
                         </div>
