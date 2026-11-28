@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.9)</title>
+    <title>Recherche et Export Mosquées — Overpass & CSV 14 Colonnes (v1.10)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -39,7 +39,7 @@
                             Mosquées — Recherche Multi-Sources & Export CSV (14 colonnes)
                         </h1>
                         <span id="versionBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/50">
-                            v1.9 · Vert Émeraude
+                            v1.10 · Vert Émeraude
                         </span>
                     </div>
                     <p class="text-xs text-emerald-400/80 font-medium mt-0.5">Compatible import base de données (osm_id, name, address, city, postcode, country, lat, lng, phone, website, claimed_mosque_id, imported_at, source, verified)</p>
@@ -47,7 +47,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <input type="file" id="csvFileInput" accept=".csv,text/csv" class="hidden" onchange="handleCsvUpload(event)">
-                <button type="button" onclick="document.getElementById('csvFileInput').click()" class="flex items-center gap-2 btn-secondary px-4 py-2.5 rounded-xl shadow-md transition text-sm">
+                <button type="button" onclick="document.getElementById('csvFileInput').click()" class="flex items-center gap-2 btn-neon px-4 py-2.5 rounded-xl shadow-lg transition text-sm">
                     <span>📂 Charger un CSV</span>
                 </button>
                 <button type="button" onclick="exportCSV()" class="flex items-center gap-2 btn-neon px-4 py-2.5 rounded-xl shadow-lg transition text-sm">
@@ -93,7 +93,7 @@
                 <!-- Champ Nom de Ville / Région -->
                 <div>
                     <label id="locationLabel" class="block text-xs font-bold text-emerald-400 tracking-wider uppercase mb-2">NOM DE LA VILLE</label>
-                    <input type="text" id="locationInput" placeholder="Ex: Alger, Mahdia, Tunis..." value="Mahdia" class="w-full px-3 py-2.5 input-dark rounded-xl text-sm font-medium">
+                    <input type="text" id="locationInput" placeholder="Ex: Alger, Mahdia, Tunis..." value="Alger" class="w-full px-3 py-2.5 input-dark rounded-xl text-sm font-medium">
                 </div>
 
                 <!-- Bouton Lancer Recherche -->
@@ -259,7 +259,7 @@
     </div>
 
     <script>
-        const APP_VERSION = "v1.9";
+        const APP_VERSION = "v1.10";
 
         const CSV_COLUMNS = [
             "osm_id",
@@ -414,25 +414,26 @@
         async function geocodeBoundingBox(countryCode, locationVal) {
             const q = encodeURIComponent(`${locationVal}, ${countryCode}`);
             const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${q}`;
-            const resp = await fetchWithTimeout(url, {
-                headers: {
-                    "Accept": "application/json",
-                    "Accept-Language": "fr,ar,en"
-                }
-            }, 15000);
-            if (!resp.ok) return null;
-            const arr = await resp.json();
-            if (!Array.isArray(arr) || arr.length === 0 || !Array.isArray(arr[0].boundingbox)) return null;
-            const [s, n, w, e] = arr[0].boundingbox.map(Number);
-            if ([s, n, w, e].some(Number.isNaN)) return null;
-            const padLat = Math.max(0.03, (n - s) * 0.15);
-            const padLng = Math.max(0.03, (e - w) * 0.15);
-            return {
-                south: s - padLat,
-                north: n + padLat,
-                west: w - padLng,
-                east: e + padLng
-            };
+            try {
+                const resp = await fetchWithTimeout(url, {
+                    headers: { "Accept": "application/json" }
+                }, 15000);
+                if (!resp.ok) return null;
+                const arr = await resp.json();
+                if (!Array.isArray(arr) || arr.length === 0 || !Array.isArray(arr[0].boundingbox)) return null;
+                const [s, n, w, e] = arr[0].boundingbox.map(Number);
+                if ([s, n, w, e].some(Number.isNaN)) return null;
+                const padLat = Math.max(0.03, (n - s) * 0.15);
+                const padLng = Math.max(0.03, (e - w) * 0.15);
+                return {
+                    south: s - padLat,
+                    north: n + padLat,
+                    west: w - padLng,
+                    east: e + padLng
+                };
+            } catch (_) {
+                return null;
+            }
         }
 
         function buildOverpassQuery(countryCode, locationVal, scopeVal, includeBuildings, bbox = null) {
@@ -468,23 +469,43 @@
             ].join("\n");
         }
 
+        async function tryOverpassEndpoint(endpoint, query) {
+            const encoded = encodeURIComponent(query);
+
+            // Essai 1 : POST standard
+            try {
+                const body = new URLSearchParams({ data: query });
+                const resp = await fetchWithTimeout(endpoint, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+                    body: body.toString()
+                }, 25000);
+                if (resp.ok) {
+                    const json = await resp.json();
+                    if (Array.isArray(json.elements)) return json.elements;
+                }
+            } catch (_) {
+                // Essai suivant en GET
+            }
+
+            // Essai 2 : GET (évite certains blocages preflight/POST)
+            const getUrl = `${endpoint}?data=${encoded}`;
+            const respGet = await fetchWithTimeout(getUrl, { method: "GET" }, 25000);
+            if (!respGet.ok) {
+                throw new Error(`HTTP ${respGet.status} sur ${new URL(endpoint).hostname}`);
+            }
+            const jsonGet = await respGet.json();
+            if (!Array.isArray(jsonGet.elements)) {
+                throw new Error(`Réponse invalide sur ${new URL(endpoint).hostname}`);
+            }
+            return jsonGet.elements;
+        }
+
         async function queryOverpass(query) {
             let lastError = null;
             for (const endpoint of OVERPASS_ENDPOINTS) {
                 try {
-                    const body = new URLSearchParams({ data: query });
-                    const resp = await fetchWithTimeout(endpoint, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-                        body: body.toString()
-                    }, 25000);
-                    if (!resp.ok) {
-                        throw new Error(`HTTP ${resp.status} sur ${new URL(endpoint).hostname}`);
-                    }
-                    const json = await resp.json();
-                    if (Array.isArray(json.elements)) {
-                        return json.elements;
-                    }
+                    return await tryOverpassEndpoint(endpoint, query);
                 } catch (err) {
                     lastError = err.name === "AbortError"
                         ? new Error(`Délai dépassé (25 s) sur ${new URL(endpoint).hostname}`)
@@ -506,10 +527,7 @@
                 const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=50&q=${encodeURIComponent(qText)}`;
                 try {
                     const resp = await fetchWithTimeout(url, {
-                        headers: {
-                            "Accept": "application/json",
-                            "Accept-Language": "fr,ar,en"
-                        }
+                        headers: { "Accept": "application/json" }
                     }, 15000);
                     if (!resp.ok) continue;
                     const list = await resp.json();
@@ -648,6 +666,10 @@
             statusMsg.classList.remove("hidden");
             statusText.innerText = `Recherche élargie en cours (${country}${locationVal ? " — " + locationVal : ""})...`;
 
+            let combined = [];
+            let overpassErrMsg = "";
+            const ts = nowUtcTimestamp();
+
             try {
                 let bbox = null;
                 if (scopeVal !== "country" && locationVal) {
@@ -658,30 +680,36 @@
                 statusText.innerText = "Requête Overpass (maps.mail.ru en priorité) en cours...";
                 const query = buildOverpassQuery(country, locationVal, scopeVal, includeBuildings, bbox);
                 const elements = await queryOverpass(query);
-                const ts = nowUtcTimestamp();
-                let combined = parseOverpassElements(elements, country, scopeVal === "city" ? locationVal : "", ts);
-
-                if (includeNominatim && locationVal) {
-                    statusText.innerText = `Complément de recherche Nominatim en cours pour « ${locationVal} »...`;
-                    const nomRows = await searchNominatimMosques(country, locationVal, ts);
-                    combined = combined.concat(nomRows);
-                }
-
-                mosquesData = mergeAndDeduplicateRows(combined);
-                renderTable();
+                combined = combined.concat(parseOverpassElements(elements, country, scopeVal === "city" ? locationVal : "", ts));
             } catch (err) {
+                overpassErrMsg = err.message || "Overpass indisponible dans le navigateur";
+            }
+
+            if (includeNominatim && locationVal) {
+                statusText.innerText = `Complément de recherche Nominatim en cours pour « ${locationVal} »...`;
+                const nomRows = await searchNominatimMosques(country, locationVal, ts);
+                combined = combined.concat(nomRows);
+            }
+
+            mosquesData = mergeAndDeduplicateRows(combined);
+            renderTable();
+
+            if (mosquesData.length === 0 && overpassErrMsg) {
                 const tbody = document.getElementById("resultsTableBody");
                 document.getElementById("countBadge").innerText = "0 lieu(x)";
                 tbody.innerHTML = `
                     <tr>
                         <td colspan="6" class="px-4 py-8 text-center text-red-400 font-medium">
-                            ⚠️ ${escapeHtml(err.message || "Erreur lors de la recherche.")}
+                            ⚠️ ${escapeHtml(overpassErrMsg)}. Le navigateur bloque parfois les appels directs vers Overpass : utilisez le script Python puis « Charger un CSV » pour les gros volumes.
                         </td>
                     </tr>
                 `;
-            } finally {
-                statusMsg.classList.add("hidden");
+            } else if (overpassErrMsg && mosquesData.length > 0) {
+                document.getElementById("autoFixSummary").innerText =
+                    `Overpass bloqué dans le navigateur (${overpassErrMsg}), mais ${mosquesData.length} résultat(s) récupéré(s) via Nominatim.`;
             }
+
+            statusMsg.classList.add("hidden");
         }
 
         function getFilteredEntries() {
@@ -754,10 +782,7 @@
         async function fetchNameFromGps(lat, lng) {
             const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
             const resp = await fetchWithTimeout(url, {
-                headers: {
-                    "Accept": "application/json",
-                    "Accept-Language": "fr,ar,en"
-                }
+                headers: { "Accept": "application/json" }
             }, 15000);
             if (!resp.ok) return null;
             const data = await resp.json();
